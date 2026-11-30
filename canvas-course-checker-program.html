@@ -840,6 +840,8 @@ function scanBody(html, where){
       href: href,
       clean: cleanUrl(href),
       label: a.textContent.replace(/\s+/g,' ').trim(),
+      /* Canvas marks a file set to show on the page as auto_open */
+      inline: /\bauto_open\b/.test(a.getAttribute('class') || ''),
       /* the link's own label is not an explanation of it */
       context: (function(){ var lb = tidy(a.textContent), cx = context(a);
         return lb ? cx.split(lb).join(' ').replace(/\s+/g,' ').trim() : cx; })(),
@@ -1408,7 +1410,7 @@ var RE_GUIDE    = /course guide|course information|course outline|course details
    weekly learning resources module is a store of files, not a teaching week */
 var RE_ADMIN_MOD = /assessment|\bres(?:our|ou|or|uor|sour)ces?\b|\bweekly (?:learning|slides|resources?)\b|information|\binfo\b|teacher|do not publish|template/i;
 var RE_WEEK_MOD = /\b(week|wk|topic|session|unit)\s*[:.\-]?\s*(\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten)\b/i;
-var RE_ASSESS_WEEK = /\b(re)?assessments?\b|\bassignments?\b|\bdemonstrations?\b|\bconsultations?\b|\bpresentations?\b|\bfeedback\b|\b(re)?submissions?\b|\bobservations?\b|\brevision\b|\bexams?\b|\bexamination\b|\b(final|knowledge|written|practical|theory|class) test\b|\b(quiz|exam|test|assessment|report|project|portfolio|submission|presentation)s? prep(aration)?\b|\bprep(aration)? for (the )?(final|assessment|submission|exam)|\bfinal (report|project|portfolio|submission|printing)s?\b|\bpitstop\b|\bAT\s?\d\b|\brecap\b|\bsupport sessions?\b|\bmoderation\b|\bauxiliary\b|\bdrop[- ]in\b|\bknowledge (quiz|check)\b|\bcatch[- ]?up\b|\bpublic holiday\b|\bmid[- ]?(semester|term) break\b|\bno class\b|\bcompetency completion\b/i;
+var RE_ASSESS_WEEK = /\b(re)?assessments?\b|\bassignments?\b|\bdemonstrations?\b|\bconsultations?\b|\bpresentations?\b|\bfeedback\b|\b(re)?submissions?\b|\bobservations?\b|\brevision\b|\bexams?\b|\bexamination\b|\b(final|knowledge|written|practical|theory|class) test\b|\b(quiz|exam|test|assessment|report|project|portfolio|submission|presentation)s? prep(aration)?\b|\bprep(aration)? for (the )?(final|assessment|submission|exam)|\bfinal (report|project|portfolio|submission|printing)s?\b|\bpitstop\b|\bAT[\s\-]?\d\b|\brecap\b|\bsupport sessions?\b|\bmoderation\b|\bauxiliary\b|\bdrop[- ]in\b|\bknowledge (quiz|check)\b|\bcatch[- ]?up\b|\bpublic holiday\b|\bmid[- ]?(semester|term) break\b|\bno class\b|\bcompetency completion\b/i;
 var WEEK_WORDS = { one:1, two:2, three:3, four:4, five:5, six:6, seven:7, eight:8, nine:9, ten:10, eleven:11, twelve:12, thirteen:13, fourteen:14, fifteen:15, sixteen:16, seventeen:17, eighteen:18, nineteen:19, twenty:20 };
 /* A placeholder is a week that is only about assessment: once the week label, anything in
    brackets, the assessment wording and the study words are taken out, at most one word of
@@ -2142,14 +2144,16 @@ function runChecks(c){
   /* weeks the syllabus schedule shows with no learning content: an empty topic, or a
      topic that is only assessment, observation, feedback, revision, resubmission and so on */
   var sylPlaceholderWeeks = {};
+  var sylRows = [];   /* every dated row of the syllabus schedule, for the alignment check */
   (function(){
     if(!c.syllabusHtml) return;
     var doc;
     try { doc = new DOMParser().parseFromString(c.syllabusHtml, 'text/html'); } catch(e){ return; }
     function mark(first, topic){
-      var m = String(first).trim().match(/^week\s*(\d{1,2})(?:\s*(?:-|\u2013|to|&|and)\s*(\d{1,2}))?\b/i);
+      var m = String(first).trim().match(/^(?:weeks?|sessions?|topics?)\s*(\d{1,2})(?:\s*(?:-|\u2013|to|&|and)\s*(\d{1,2}))?\b/i);
       if(!m) return;
       var a = +m[1], b = m[2] ? +m[2] : a, t = String(topic || '').replace(/\s+/g, ' ').trim();
+      if(t) sylRows.push({ from: a, to: b, topic: t, label: String(first).trim() });
       /* a long topic that only mentions an assessment along the way is still a teaching week */
       if(t && !placeholderText(t)) return;
       for(var n = a; n <= b && n - a < 6; n++) sylPlaceholderWeeks[n] = t || 'no topic listed';
@@ -3027,6 +3031,66 @@ function runChecks(c){
       : ck('warn','Assessment due dates may be missing',
           'The current syllabus template lists due dates below the assessment support links. Those links are missing, so this may be an older syllabus.'));
   }
+  /* Syllabus against modules. Flagged for a person to look at, never a fail: a syllabus
+     row matches when a published teaching module covers its week and shares a topic
+     word with it, or shares two topic words with any module. */
+  (function(){
+    if(!sylRows.length){
+      sylChecks.push(ck('info', 'Syllabus and modules not compared',
+        'No week-by-week schedule was found in the syllabus, so the alignment of syllabus and modules has to be checked by eye.'));
+      return;
+    }
+    function keyWords(t){
+      return uniq((String(t).toLowerCase().replace(/\([^)]*\)/g, ' ').match(/[a-z][a-z'\-]{3,}/g) || [])
+        .filter(function(w){ return !PH_FILLER[w] && !RE_ASSESS_WEEK.test(w); })
+        .map(function(w){ return w.slice(0, 5); }));
+    }
+    function modRange(t){
+      var m = String(t).match(/\b(?:weeks?|wks?|sessions?|topics?)\s*[:.\-]?\s*(\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty)(?:\s*(?:-|–|to|&|and)\s*(\d{1,2}))?/i);
+      if(!m) return null;
+      var a = /^\d+$/.test(m[1]) ? +m[1] : WEEK_WORDS[m[1].toLowerCase()];
+      return { from: a, to: m[2] ? +m[2] : a };
+    }
+    /* unpublished modules count too: they are usually later weeks waiting to be released */
+    var RE_NOT_TEACH = /\bai statement|academic integrity|competition|^\W*learning activities\W*$|course guide/i;
+    var teach = c.modules.filter(function(m){ return !isAdminMod(m) && !RE_NOT_TEACH.test(m.title); })
+      .map(function(m){ return { m: m, r: modRange(m.title), k: keyWords(m.title), hit: false }; });
+    if(!teach.length){
+      sylChecks.push(ck('warn', 'Modules are not organised the way the syllabus is',
+        'The syllabus runs week by week, but the modules are arranged another way (by assessment task, for example), so they cannot be lined up. Check that students can follow the syllabus schedule through the modules. This does not count against the result.'));
+      return;
+    }
+    var misses = [];
+    sylRows.forEach(function(row){
+      if(placeholderText(row.topic)) return;
+      var rk = keyWords(row.topic);
+      if(!rk.length) return;
+      var found = teach.filter(function(t){
+        var shared = rk.filter(function(w){ return t.k.indexOf(w) > -1; }).length;
+        var sameWeek = t.r && t.r.from <= row.to && t.r.to >= row.from;
+        /* a module covering that week is enough: module titles are often a short form of the topic */
+        return sameWeek || shared >= 2;
+      });
+      found.forEach(function(t){ t.hit = true; });
+      if(!found.length) misses.push(row.label + ': ' + row.topic);
+    });
+    var unmatched = teach.filter(function(t){ return !t.hit && !placeholderText(t.m.title); })
+      .map(function(t){ return 'Module not in the syllabus: ' + t.m.title; });
+    var numbered = teach.some(function(t){ return !!t.r; });
+    var list = misses.map(function(x){ return 'Syllabus topic with no matching module: ' + x; }).concat(unmatched);
+    if(!numbered && misses.length > 3){
+      sylChecks.push(ck('warn', 'Modules are not organised the way the syllabus is',
+        'The syllabus runs week by week, but no module carries a week, session or topic number, so they cannot be lined up. Check that students can follow the syllabus schedule through the modules. This does not count against the result.',
+        teach.map(function(t){ return 'Module: ' + t.m.title; }).slice(0, 12)));
+      return;
+    }
+    sylChecks.push(list.length
+      ? ck('warn', 'Syllabus and modules may not line up (' + pluralise(list.length, 'difference') + ')',
+          'Compared by week number and topic words, so a renamed topic shows here too. Check each one: either the syllabus or the module title may need updating. This does not count against the result.',
+          list.slice(0, 15))
+      : ck('pass', 'Syllabus schedule lines up with the modules',
+          pluralise(sylRows.length, 'syllabus row') + ' compared with ' + pluralise(teach.length, 'published teaching module') + '.'));
+  })();
   var sylFails = sylChecks.filter(function(x){ return x.state === 'fail'; }).length;
 
   var sylTable = moduleRows.length
@@ -3676,6 +3740,8 @@ function runChecks(c){
   });
   var unlabelledFiles = modLinks.filter(function(l){
     if(!isFileLink(l.href)) return false;
+    /* embedded inline, so students see it on the page rather than opening a download */
+    if(l.inline) return false;
     var ext = (cleanUrl(l.href).match(DOC_EXT) || [''])[0].replace(/^\./, '').toLowerCase();
     if(!ext) return false;
     var t = (l.label || '').toLowerCase();
@@ -5344,9 +5410,15 @@ function progExtra(q){
   if(t === 'manual') return '<div class="pbox man"><b>Check manually</b>' + esc(progManual(q)) + '</div>';
   if(t !== 'flagged'){
     var mw = q.evidence.filter(function(e){ return e.state === 'warn' && /^Minor fix/.test(e.detail || ''); });
-    if(!mw.length) return '';
-    return '<div class="pbox man"><b>Minor fix</b><ul>' + mw.map(function(e){
+    var cw = q.evidence.filter(function(e){ return e.state === 'warn' && /does not count against the result/.test(e.detail || ''); });
+    var out = '';
+    if(mw.length) out += '<div class="pbox man"><b>Minor fix</b><ul>' + mw.map(function(e){
       return '<li>' + esc(e.text) + ': ' + esc(String(e.detail).replace(/^Minor fix:\s*/, '')) + '</li>'; }).join('') + '</ul></div>';
+    if(cw.length) out += cw.map(function(e){
+      return '<div class="pbox man"><b>Check: ' + esc(e.text) + '</b>' + esc(String(e.detail).replace(/\s*This does not count against the result\.?/, '')) +
+        ((e.list && e.list.length) ? '<ul>' + e.list.map(function(x){ return '<li>' + esc(x) + '</li>'; }).join('') + '</ul>' : '') + '</div>';
+    }).join('');
+    return out;
   }
   var fx = progFix(q), nm = progNotMet(q);
   return '<div class="pbox fix"><b>To fix</b>' +
