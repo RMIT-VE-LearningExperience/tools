@@ -2563,16 +2563,23 @@ function runChecks(c){
      orientation and assessment modules as weeks. With no week numbering, fall
      back to the first three published teaching modules. */
   var WEEK_NUM = { one:1, two:2, three:3, four:4, five:5, six:6, seven:7, eight:8, nine:9, ten:10 };
-  function weekOf(title){
-    var m = String(title).match(/\b(?:week|wk)\s*[:.\-]?\s*(\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten)\b/i);
+  function weekOf(title, re){
+    var m = String(title).match(re || /\b(?:week|wk)s?\s*[:.\-]?\s*(\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten)\b/i);
     return m ? (WEEK_NUM[m[1].toLowerCase()] || +m[1]) : 0;
   }
   var weekMods = c.modules.filter(function(m){ var w = weekOf(m.title); return m.published && w >= 1 && w <= cfg.earlyWeeks; });
+  /* no weeks: a course run by Topic, Session or Unit 1, 2, 3 takes those as its first weeks */
+  var RE_TOPIC_NUM = /\b(?:topic|session|unit|module)s?\s*[:.\-]?\s*(\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten)\b/i;
+  var earlyByTopic = false;
+  if(!weekMods.length){
+    weekMods = c.modules.filter(function(m){ var w = weekOf(m.title, RE_TOPIC_NUM); return m.published && w >= 1 && w <= cfg.earlyWeeks; });
+    earlyByTopic = weekMods.length > 0;
+  }
   var earlyByWeek = weekMods.length > 0;
   if(!earlyByWeek){
     weekMods = c.modules.filter(function(m){
       return m.published && !RE_WO.test(m.title) &&
-        !/assessment|resources?\b|information|teacher|do not publish|template/i.test(m.title);
+        !/assessment|resources?\b|information|teacher|do not publish|template|\bai statement|academic integrity|course guide|syllabus/i.test(m.title);
     }).slice(0, cfg.earlyWeeks);
   }
   var earlyScope = weekMods.map(function(m){ return m.title; });
@@ -3322,7 +3329,7 @@ function runChecks(c){
        earlyActivity ? 'A learning activity linked to the gradebook appears early: ' + earlyActivity.title : 'No learning activity linked to the gradebook in the first ' + pluralise(cfg.earlyWeeks, 'week'),
        earlyActivity ? 'In ' + earlyActivity.module
          : 'Meets asks for one inside the first ' + pluralise(cfg.earlyWeeks, 'week') + ', so without it this drops to Does not meet. ' +
-           (earlyScope.length ? 'Modules checked' + (earlyByWeek ? ' (by week number)' : ' (no week numbering found, so the first ' + pluralise(cfg.earlyWeeks, 'teaching module') + ')') + ': ' + earlyScope.join('; ') + '.'
+           (earlyScope.length ? 'Modules checked' + (earlyByWeek ? (earlyByTopic ? ' (by topic number, as there are no week numbers)' : ' (by week number)') : ' (no week numbering found, so the first ' + pluralise(cfg.earlyWeeks, 'teaching module') + ')') + ': ' + earlyScope.join('; ') + '.'
                               : 'No week modules were found.') +
            ' An activity counts when it is an item in one of those modules or is linked from a page in one. The module each activity sits in is shown in the first check.'),
     ck('info','Assignment groups and weights',
