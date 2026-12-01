@@ -5370,7 +5370,13 @@ if(typeof DecompressionStream === 'undefined'){
 var REQUIRED_Q = [1,2,3,4,8,8.5,9,10,11,22,24,26,28,30,34];
 function isReq(q){ return REQUIRED_Q.indexOf(q.n) > -1; }
 function qLabel(q){ return q.label || String(q.n); }
-var REQ_MARK = '<span class="req" title="Required before publishing">*Required</span>';
+/* green when met, red when not, grey when it has to be checked by hand */
+function reqMark(q){
+  /* a required check the tool cannot confirm stays red until a person has done it */
+  var t = progTone(q), cls = (t === 'flagged' || t === 'manual') ? 'bad' : 'ok';
+  var tip = t === 'flagged' ? 'Required before publishing: not met' : (t === 'manual' ? 'Required before publishing: the tool cannot confirm this, so check it yourself' : 'Required before publishing: met');
+  return '<span class="req ' + cls + '" title="' + tip + '">*Required</span>';
+}
 /* Acknowledgement of Country: looked for in the Welcome and Orientation module and on the home page */
 var RE_AOC = /acknowledg\w*\s+(?:of\s+)?(?:country|the\s+traditional)|traditional\s+(?:owners|custodians)|wurundjeri|first\s+nations?\s+peoples?\s+of|we\s+(?:pay\s+(?:our\s+)?respects?|acknowledge)\s+(?:to\s+)?(?:the\s+)?(?:elders|aboriginal|people)/i;
 var runChecksFull = runChecks;
@@ -5497,7 +5503,7 @@ qHtml = function(q){
           evHtml(q.evidence) + (q.showHtml ? '' : (q.html || '')) + '</div></details>';
   return '<div class="q ' + (tone === 'neutral' ? 'ok' : tone) + '" id="q' + q.n + '">' +
     '<div class="qtop"><span class="qnum">' + esc(qLabel(q)) + '</span>' +
-      '<span class="qtitle"><b>' + esc(q.title) + '</b>' + (isReq(q) ? ' ' + REQ_MARK : '') + (q.note ? '<span class="note">' + esc(q.note) + '</span>' : '') + '</span>' +
+      '<span class="qtitle"><b>' + esc(q.title) + '</b>' + (isReq(q) ? ' ' + reqMark(q) : '') + (q.note ? '<span class="note">' + esc(q.note) + '</span>' : '') + '</span>' +
     '</div><div class="qbody">' + body + '</div></div>';
 };
 updateTally = function(){
@@ -5536,9 +5542,10 @@ updateTally = function(){
     '#printSheet td.n{width:26px;color:#000054;font-weight:700}#printSheet td.r{width:34%;font-weight:700;color:#000054}' +
     '#printSheet td.r.flagged{color:#e61e2a}#printSheet td.r.manual{color:#777;font-weight:400}' +
     '#printSheet .nm{display:block;font-weight:400;color:#555;font-size:9pt;margin-top:2px}' +
-    '#printSheet .tot{margin:6px 0 0;font-weight:700}#printSheet .tot.bad{color:#e61e2a}#printSheet .rq{color:#e61e2a;font-size:8.5pt}' +
-    '.req{display:inline-block;margin-left:6px;padding:1px 7px;border-radius:3px;background:#e61e2a;color:#fff;font-size:.72rem;font-weight:700;vertical-align:middle}' +
-    '#reqBanner{margin:0 0 14px;padding:10px 14px;border-left:4px solid #e61e2a;background:#fff;font-weight:700;color:#000054}#reqBanner.bad{color:#e61e2a}' +
+    '#printSheet .tot{margin:6px 0 0;font-weight:700}#printSheet .tot.bad{color:#e61e2a}#printSheet .rq{color:#5c5c73;font-size:8.5pt}#printSheet .rq.flagged{color:#e61e2a}#printSheet .rq.manual{color:#e61e2a}' +
+    '.req{display:inline-block;margin-left:6px;padding:1px 7px;border-radius:3px;border:1px solid #000054;color:#000054;background:#fff;font-size:.72rem;font-weight:700;vertical-align:middle}' +
+    '.req.ok{border-color:#c9cbd6;color:#5c5c73;background:#fff}.req.bad{border-color:#e61e2a;color:#fff;background:#e61e2a}.req.man{border-color:#8a8aa0;color:#5c5c73;background:#eeeef4}' +
+    '#reqBanner{margin:0 0 14px;padding:10px 14px;border-left:4px solid #1c7c3f;background:#fff;font-weight:700;color:#1c7c3f}#reqBanner.bad{border-left-color:#e61e2a;color:#e61e2a}' +
     '.pbox{border:1px solid #e3e5e0;border-left:4px solid #e61e2a;background:#fff;padding:8px 12px;margin:6px 0 8px;font-size:.88rem}' +
     '.pbox b{display:block;color:#000054;margin-bottom:3px}.pbox li b{display:inline;margin:0}.pbox ul{margin:2px 0;padding-left:18px}.pbox.man{border-left-color:#fac800;background:#fffbea}' +
     '.pnm{color:#5c5c73;font-size:.82rem;margin-top:4px}' +
@@ -5608,7 +5615,7 @@ updateTally = function(){
         if(tn === 'manual') sub += '<br><span style="font-size:9pt"><b style="color:#7a5c00">Check manually:</b> ' + esc(progManual(q)) + '</span>';
         if(nm.length) sub += '<br><span style="font-size:9pt;color:#555">Not met: ' + esc(nm.join('; ')) + '</span>';
         h += '<tr><td width="26" valign="top" style="border-bottom:1px solid #e3e5e0;color:#000054;font-weight:bold">' + esc(qLabel(q)) + '</td>' +
-             '<td valign="top" style="border-bottom:1px solid #e3e5e0">' + esc(q.title) + (isReq(q) ? ' <b style="color:#e61e2a">*Required</b>' : '') + sub + '</td>' +
+             '<td valign="top" style="border-bottom:1px solid #e3e5e0">' + esc(q.title) + (isReq(q) ? ' <b style="color:' + ((tn === 'flagged' || tn === 'manual') ? '#e61e2a' : '#5c5c73') + '">*Required</b>' : '') + sub + '</td>' +
              '<td width="32%" valign="top" style="border-bottom:1px solid #e3e5e0;font-weight:' + (tn === 'manual' ? 'normal' : 'bold') + ';color:' + col + '">' + esc(v) + '</td></tr>';
         t += qLabel(q) + '. ' + q.title + (isReq(q) ? ' *Required' : '') + ': ' + v + '\r\n';
         if(fx.length) t += '   To fix: ' + fx.join('; ') + '\r\n';
@@ -5681,7 +5688,7 @@ updateTally = function(){
       qs.forEach(function(q){
         var t = progTone(q);
         var notMet = t === 'flagged' ? progNotMet(q) : [], fx = t === 'flagged' ? progFix(q) : [];
-        html += '<tr><td class="n">' + esc(qLabel(q)) + '</td><td>' + esc(q.title) + (isReq(q) ? ' <b class="rq">*Required</b>' : '') +
+        html += '<tr><td class="n">' + esc(qLabel(q)) + '</td><td>' + esc(q.title) + (isReq(q) ? ' <b class="rq ' + t + '">*Required</b>' : '') +
           (fx.length ? '<span class="fx"><b>To fix:</b> ' + esc(fx.join('; ')) + '</span>' : '') +
           (t === 'manual' ? '<span class="fx m"><b>Check manually:</b> ' + esc(progManual(q)) + '</span>' : '') +
           (notMet.length ? '<span class="nm">Not met: ' + esc(notMet.join('; ')) + '</span>' : '') +
