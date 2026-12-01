@@ -5366,11 +5366,47 @@ if(typeof DecompressionStream === 'undefined'){
    Results and evidence only: no feedback questions, no minor-fix
    panels, no sign-off, no Word report. Adds a printable summary.
    ============================================================ */
+/* checks that must be met before the course is published */
+var REQUIRED_Q = [1,2,3,4,8,8.5,9,10,11,22,24,26,28,30,34];
+function isReq(q){ return REQUIRED_Q.indexOf(q.n) > -1; }
+function qLabel(q){ return q.label || String(q.n); }
+var REQ_MARK = '<span class="req" title="Required before publishing">*Required</span>';
+/* Acknowledgement of Country: looked for in the Welcome and Orientation module and on the home page */
+var RE_AOC = /acknowledg\w*\s+(?:of\s+)?(?:country|the\s+traditional)|traditional\s+(?:owners|custodians)|wurundjeri|first\s+nations?\s+peoples?\s+of|we\s+(?:pay\s+(?:our\s+)?respects?|acknowledge)\s+(?:to\s+)?(?:the\s+)?(?:elders|aboriginal|people)/i;
+var runChecksFull = runChecks;
+runChecks = function(c){
+  var r = runChecksFull(c);
+  var found = [], looked = [];
+  function scan(title, html, pageTitle){
+    looked.push(title);
+    if(/acknowledg/i.test(pageTitle || '') || RE_AOC.test(plainText(html || ''))) found.push(title);
+  }
+  c.modules.filter(function(m){ return m.published && /welcome|orientation/i.test(m.title); }).forEach(function(m){
+    m.items.forEach(function(it){
+      if(it.obj && it.obj.kind === 'page' && it.published !== false && it.obj.published !== false) scan(m.title + ': ' + it.obj.title, it.obj.html, it.obj.title);
+    });
+  });
+  var aoc = {
+    n: 8.5, label: '8a', title: 'Acknowledgement of Country present',
+    note: 'A page in the Welcome and Orientation module.',
+    mode: 'auto', type: 'single', options: ['Yes','No'],
+    suggested: found.length ? 'Yes' : 'No',
+    evidence: [ found.length
+      ? ck('pass', 'Acknowledgement of Country found', '', found)
+      : ck('fail', 'No Acknowledgement of Country found',
+          looked.length ? 'Looked at every published page in the Welcome and Orientation module.' : 'No published Welcome and Orientation module was found to look in.',
+          looked.slice(0, 12)) ]
+  };
+  var at = 0; r.questions.forEach(function(q, i){ if(q.n === 8) at = i + 1; });
+  r.questions.splice(at, 0, aoc);
+  return r;
+};
 var FEEDBACK_Q = [5,32,7,13,15,17,19,21,23,25,27,29,31,33,35,37,38];
 var FIX_FROM = {6:7,8:13,14:15,16:17,18:19,20:21,22:23,24:25,26:27,28:29,30:31,32:33,34:35,36:37};
 var FIX_PICK = {9:'Include Welcome Video',10:'Add portraits and contact information to the Teaching Team page',
   11:'Update and publish Course guide link (link to CMMT)',12:'No CMMT record exists - ensure this is rectified.'};
 var FIX_DEFAULT = {
+  8.5:'Add an Acknowledgement of Country to the Welcome and Orientation module.',
   6:'Bring the course into line with the current Blended Learning Template.',
   8:'Bring the Welcome and Orientation module into line with the current template, published.',
   9:'Include Welcome Video', 10:'Add portraits and contact information to the Teaching Team page',
@@ -5388,7 +5424,7 @@ var FIX_DEFAULT = {
 };
 var MANUAL_DIR = {
   12:'Search CMMT for this course and confirm a record exists.',
-  24:'Compare each assessment task with its quality approved documents on Teach VE (Finalised Assessments Storage). They must match exactly, with instructions on the page as HTML, not only as linked documents.',
+  24:'Cross-check each assessment task and its rubric/marking guide against the quality approved tasks on TeachVE (Finalised Assessments Storage). They must match exactly.',
   32:'In the Gradebook, confirm AT1 has been graded and students have feedback (expected by mid-semester). Feedback should be returned within 14 days of submission.'
 };
 function qByN(n){ return result.questions.filter(function(x){ return x.n === n; })[0]; }
@@ -5438,6 +5474,14 @@ function progTone(q){
   return 'neutral';
 }
 minorSummary = function(){ return ''; };
+function reqLine(){
+  var req = result.questions.filter(function(q){ return isReq(q) && !isFeedbackQ(q); });
+  var notMet = req.filter(function(q){ return progTone(q) === 'flagged'; });
+  var manual = req.filter(function(q){ return progTone(q) === 'manual'; });
+  return { total: req.length, notMet: notMet, manual: manual,
+    text: notMet.length ? notMet.length + ' of ' + req.length + ' required checks not met' + (manual.length ? ', ' + manual.length + ' to check by hand' : '')
+                        : 'All required checks met' + (manual.length ? ' by the tool, ' + manual.length + ' to check by hand' : '') };
+}
 SECTIONS = SECTIONS.filter(function(sec){ for(var n = sec.from; n <= sec.to; n++){ if(FEEDBACK_Q.indexOf(n) < 0) return true; } return false; });
 qHtml = function(q){
   if(isFeedbackQ(q)) return '';
@@ -5452,11 +5496,22 @@ qHtml = function(q){
           (fails ? ', ' + fails + ' not met' : '') + ')</summary><div class="evbody">' +
           evHtml(q.evidence) + (q.showHtml ? '' : (q.html || '')) + '</div></details>';
   return '<div class="q ' + (tone === 'neutral' ? 'ok' : tone) + '" id="q' + q.n + '">' +
-    '<div class="qtop"><span class="qnum">' + q.n + '</span>' +
-      '<span class="qtitle"><b>' + esc(q.title) + '</b>' + (q.note ? '<span class="note">' + esc(q.note) + '</span>' : '') + '</span>' +
+    '<div class="qtop"><span class="qnum">' + esc(qLabel(q)) + '</span>' +
+      '<span class="qtitle"><b>' + esc(q.title) + '</b>' + (isReq(q) ? ' ' + REQ_MARK : '') + (q.note ? '<span class="note">' + esc(q.note) + '</span>' : '') + '</span>' +
     '</div><div class="qbody">' + body + '</div></div>';
 };
-updateTally = function(){};
+updateTally = function(){
+  try {
+    var sh = document.getElementById('sheet'); if(!sh || !result) return;
+    var b = document.getElementById('reqBanner');
+    if(!b){ b = document.createElement('div'); b.id = 'reqBanner'; sh.parentNode.insertBefore(b, sh); }
+    var r = reqLine();
+    b.className = r.notMet.length ? 'bad' : '';
+    b.innerHTML = '*Required before publishing: ' + esc(r.text) +
+      (r.notMet.length ? '<div style="font-weight:400;color:#000;margin-top:4px">' + r.notMet.map(function(q){ return esc(qLabel(q) + ' ' + q.title); }).join(' &middot; ') + '</div>' : '') +
+      '<div style="font-weight:400;color:#000;margin-top:8px"><b style="color:#e61e2a">*You also need to</b> run the link validator and the Accessibility Report in your live Canvas shell, and cross-check your assessment tasks and rubrics/marking guides against the quality approved tasks on TeachVE.</div>';
+  } catch(e){}
+};
 
 (function(){
   document.title = 'Canvas Course Checker for VE Programs';
@@ -5481,7 +5536,9 @@ updateTally = function(){};
     '#printSheet td.n{width:26px;color:#000054;font-weight:700}#printSheet td.r{width:34%;font-weight:700;color:#000054}' +
     '#printSheet td.r.flagged{color:#e61e2a}#printSheet td.r.manual{color:#777;font-weight:400}' +
     '#printSheet .nm{display:block;font-weight:400;color:#555;font-size:9pt;margin-top:2px}' +
-    '#printSheet .tot{margin:6px 0 0;font-weight:700}' +
+    '#printSheet .tot{margin:6px 0 0;font-weight:700}#printSheet .tot.bad{color:#e61e2a}#printSheet .rq{color:#e61e2a;font-size:8.5pt}' +
+    '.req{display:inline-block;margin-left:6px;padding:1px 7px;border-radius:3px;background:#e61e2a;color:#fff;font-size:.72rem;font-weight:700;vertical-align:middle}' +
+    '#reqBanner{margin:0 0 14px;padding:10px 14px;border-left:4px solid #e61e2a;background:#fff;font-weight:700;color:#000054}#reqBanner.bad{color:#e61e2a}' +
     '.pbox{border:1px solid #e3e5e0;border-left:4px solid #e61e2a;background:#fff;padding:8px 12px;margin:6px 0 8px;font-size:.88rem}' +
     '.pbox b{display:block;color:#000054;margin-bottom:3px}.pbox li b{display:inline;margin:0}.pbox ul{margin:2px 0;padding-left:18px}.pbox.man{border-left-color:#fac800;background:#fffbea}' +
     '.pnm{color:#5c5c73;font-size:.82rem;margin-top:4px}' +
@@ -5511,9 +5568,9 @@ updateTally = function(){};
     '<p class="hint" style="margin-top:0">This is a <b>pre-publish check</b> of your Canvas course export against the ' +
       '<a href="https://rmiteduau.sharepoint.com/sites/TeachVEHubGroup/SitePages/Quality-confirmation.aspx" target="_blank" rel="noopener" style="color:#000054;font-weight:700">Canvas Quality Confirmation Standards</a>. Run it before your course goes live.</p>' +
     '<ol class="howto">' +
+      '<li><b>Required</b> &ndash; checks marked <span class="req" style="margin-left:0">*Required</span> must be met before you publish. <b>*You also need to</b> run the link validator and the Accessibility Report in your live Canvas shell, and cross-check your assessment tasks and rubrics/marking guides against the quality approved tasks on TeachVE.</li>' +
       '<li><b>Check</b> &ndash; export your course and drop the file in below.</li>' +
       '<li><b>Fix</b> &ndash; use the support resources in <a href="https://rmit.instructure.com/courses/152459" target="_blank" rel="noopener">Maximising Canvas</a> to address anything marked as not met, then export and check again.</li>' +
-      '<li><b>Assessments</b> &ndash; make sure your assessment tasks match <b>exactly</b> the quality approved tasks on TeachVE. The checker cannot confirm this for you.</li>' +
       '<li><b>Get help</b> &ndash; if there is anything you need support with, use <b>Email for support</b> once the check has run.</li>' +
       '<li><b>Ready</b> &ndash; when everything is met, use <b>Email my program coordinator</b> to let them know the course is ready for publishing.</li>' +
     '</ol>';
@@ -5531,9 +5588,11 @@ updateTally = function(){};
       '<table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse"><tr><td bgcolor="#e61e2a" style="background:#e61e2a;color:#ffffff;' + F + 'font-weight:bold;font-size:13pt;padding:9px 12px">College of VE</td></tr></table>' +
       '<h1 style="' + F + 'color:#000054;font-size:15pt;margin:12px 0 2px">' + esc(course.title) + '</h1>' +
       '<p style="margin:0 0 4px;color:#444">Checked ' + date + (/^https?:/.test(url) ? ' &middot; <a href="' + esc(url) + '" style="color:#000054">' + esc(url) + '</a>' : '') + '</p>' +
-      '<p style="margin:6px 0 4px;font-weight:bold">' + shown.length + ' checks: ' + below + ' below standard' + (manual ? ', ' + manual + ' not checked by the tool' : '') + '</p>';
+      '<p style="margin:6px 0 4px;font-weight:bold">' + shown.length + ' checks: ' + below + ' below standard' + (manual ? ', ' + manual + ' not checked by the tool' : '') + '</p>' +
+      '<p style="margin:0 0 4px;font-weight:bold;color:' + (reqLine().notMet.length ? '#e61e2a' : '#000054') + '">*Required before publishing: ' + reqLine().text + '</p>';
     var t = 'COLLEGE OF VE: ' + course.title + '\r\nChecked ' + date + (/^https?:/.test(url) ? '\r\n' + url : '') + '\r\n' +
-      shown.length + ' checks: ' + below + ' below standard' + (manual ? ', ' + manual + ' not checked by the tool' : '') + '\r\n';
+      shown.length + ' checks: ' + below + ' below standard' + (manual ? ', ' + manual + ' not checked by the tool' : '') + '\r\n' +
+      '*Required before publishing: ' + reqLine().text + '\r\n';
     SECTIONS.forEach(function(sec){
       var qs = shown.filter(function(q){ return q.n >= sec.from && q.n <= sec.to; });
       if(!qs.length) return;
@@ -5548,10 +5607,10 @@ updateTally = function(){};
         if(fx.length) sub += '<br><span style="font-size:9pt"><b style="color:#e61e2a">To fix:</b> ' + esc(fx.join('; ')) + '</span>';
         if(tn === 'manual') sub += '<br><span style="font-size:9pt"><b style="color:#7a5c00">Check manually:</b> ' + esc(progManual(q)) + '</span>';
         if(nm.length) sub += '<br><span style="font-size:9pt;color:#555">Not met: ' + esc(nm.join('; ')) + '</span>';
-        h += '<tr><td width="26" valign="top" style="border-bottom:1px solid #e3e5e0;color:#000054;font-weight:bold">' + q.n + '</td>' +
-             '<td valign="top" style="border-bottom:1px solid #e3e5e0">' + esc(q.title) + sub + '</td>' +
+        h += '<tr><td width="26" valign="top" style="border-bottom:1px solid #e3e5e0;color:#000054;font-weight:bold">' + esc(qLabel(q)) + '</td>' +
+             '<td valign="top" style="border-bottom:1px solid #e3e5e0">' + esc(q.title) + (isReq(q) ? ' <b style="color:#e61e2a">*Required</b>' : '') + sub + '</td>' +
              '<td width="32%" valign="top" style="border-bottom:1px solid #e3e5e0;font-weight:' + (tn === 'manual' ? 'normal' : 'bold') + ';color:' + col + '">' + esc(v) + '</td></tr>';
-        t += q.n + '. ' + q.title + ': ' + v + '\r\n';
+        t += qLabel(q) + '. ' + q.title + (isReq(q) ? ' *Required' : '') + ': ' + v + '\r\n';
         if(fx.length) t += '   To fix: ' + fx.join('; ') + '\r\n';
         if(tn === 'manual') t += '   Check manually: ' + progManual(q) + '\r\n';
         if(nm.length) t += '   Not met: ' + nm.join('; ') + '\r\n';
@@ -5613,7 +5672,8 @@ updateTally = function(){};
       '<h1>' + esc(course.title) + '</h1>' +
       '<p class="meta">Checked ' + new Date().toLocaleDateString('en-AU', { day:'numeric', month:'long', year:'numeric' }) +
       ' from export ' + esc(lastName) + '</p>' +
-      '<p class="tot">' + shown.length + ' checks: ' + below + ' below standard' + (manual ? ', ' + manual + ' not checked by the tool' : '') + '</p>';
+      '<p class="tot">' + shown.length + ' checks: ' + below + ' below standard' + (manual ? ', ' + manual + ' not checked by the tool' : '') + '</p>' +
+      '<p class="tot' + (reqLine().notMet.length ? ' bad' : '') + '">*Required before publishing: ' + reqLine().text + '</p>';
     SECTIONS.forEach(function(sec){
       var qs = shown.filter(function(q){ return q.n >= sec.from && q.n <= sec.to; });
       if(!qs.length) return;
@@ -5621,7 +5681,7 @@ updateTally = function(){};
       qs.forEach(function(q){
         var t = progTone(q);
         var notMet = t === 'flagged' ? progNotMet(q) : [], fx = t === 'flagged' ? progFix(q) : [];
-        html += '<tr><td class="n">' + q.n + '</td><td>' + esc(q.title) +
+        html += '<tr><td class="n">' + esc(qLabel(q)) + '</td><td>' + esc(q.title) + (isReq(q) ? ' <b class="rq">*Required</b>' : '') +
           (fx.length ? '<span class="fx"><b>To fix:</b> ' + esc(fx.join('; ')) + '</span>' : '') +
           (t === 'manual' ? '<span class="fx m"><b>Check manually:</b> ' + esc(progManual(q)) + '</span>' : '') +
           (notMet.length ? '<span class="nm">Not met: ' + esc(notMet.join('; ')) + '</span>' : '') +
