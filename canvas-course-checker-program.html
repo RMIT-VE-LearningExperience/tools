@@ -1405,7 +1405,7 @@ var RE_WO       = /welcome|orientation|getting started|start here|induction|befo
    no week number is the course's introduction module, not teaching content */
 var RE_INTRO_MOD = /^[^a-z0-9]*(course\s+)?intro(duction)?\b/i;
 var RE_TEAM     = /teaching team|teaching staff|your teacher|your assessor|meet (the|your) (team|teacher)|about your teacher|who (is|are) (your|my)/i;
-var RE_GUIDE    = /course guide|course information|course outline|course details|program guide|part a/i;
+var RE_GUIDE    = /course guide|course information|course outline|course details|course overview|course handbook|\bhandbook\b|\boverview\b|program guide|part a/i;
 /* resources is matched with common misspellings (Resouces, Resorces), and a weekly slides or
    weekly learning resources module is a store of files, not a teaching week */
 var RE_ADMIN_MOD = /assessment|\bres(?:our|ou|or|uor|sour)ces?\b|\bweekly (?:learning|slides|resources?)\b|information|\binfo\b|teacher|do not publish|template/i;
@@ -1948,6 +1948,14 @@ function runChecks(c){
       if(taken[i]) continue;
       var an = normTitle(woItems[i].title);
       if(an && rn && (an.indexOf(rn) > -1 || rn.indexOf(an) > -1)){ r.at = i; taken[i] = 1; break; }
+    }
+  });
+  /* the course guide page goes by several names: any mix of course guide, handbook or overview */
+  manifest.forEach(function(r){
+    if(r.at > -1 || !/course guide/i.test(r.required)) return;
+    for(var i=0;i<woItems.length;i++){
+      if(taken[i]) continue;
+      if(/course guide|handbook|overview/i.test(woItems[i].title)){ r.at = i; taken[i] = 1; break; }
     }
   });
   manifest.forEach(function(r){
