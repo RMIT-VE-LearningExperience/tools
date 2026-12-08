@@ -445,6 +445,18 @@
       "notes": "Course Development/Maintenance",
       "public": true,
       "updatedAt": "2026-12-03T03:25:47.401Z"
+    },
+    "course-glossary-export.html": {
+      "analytics": false,
+      "description": "Create a global glossary for your course",
+      "tags": [
+        "Canvas",
+        "Teaching & Learning"
+      ],
+      "owner": "BAU",
+      "notes": "Course Development",
+      "public": true,
+      "updatedAt": "2026-12-08T03:07:01.363Z"
     }
   }
 }
