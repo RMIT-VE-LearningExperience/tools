@@ -1,0 +1,545 @@
+<!-- rmit-analytics: disabled -->
+<!DOCTYPE html>
+<html lang="en-AU">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Course Glossary Export</title>
+<meta name="claude:search" content="A browser tool that reads a Canvas course export (.imscc) and exports the selected modules as one Markdown file. Teachers pick modules, download the file, give it to Copilot to draft a course glossary, then paste the glossary into a Canvas page. Clean branded layout with a drop zone, module checklist and download buttons.">
+<style>
+/* VOICE: plain, practical, teacher-facing utility
+   IDEA: a course export checklist, tick modules, take files away
+   PICTURE: the working module checklist itself
+   COLOUR and TYPE: CoVE palette, navy ground band, red actions, yellow highlight, Arial
+   LAYOUT: one calm column, three numbered steps */
+:root{color-scheme:light;--red:#e61e2a;--navy:#000054;--ink:#000;--grey:#e3e5e0;--emble:#f2f2f2;--yellow:#fac800;--bg:#fff}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Arial,Helvetica,sans-serif;overflow-x:clip}
+h1,h2,h3{line-height:1.15;margin:0 0 .4em}
+.wrap{max-width:900px;margin:0 auto;padding:0 max(4vw,16px)}
+button{font:inherit;cursor:pointer;min-height:44px;padding:8px 18px;border-radius:4px;border:2px solid var(--navy);background:#fff;color:var(--navy);font-weight:700}
+button.primary{background:var(--red);border-color:var(--red);color:#fff}
+button:disabled{opacity:.45;cursor:not-allowed}
+button:focus-visible,input:focus-visible,label.drop:focus-within{outline:3px solid var(--yellow);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+header{background:var(--navy);color:#fff;padding:32px 0 28px;border-bottom:6px solid var(--yellow)}
+header h1{font-size:clamp(28px,4vw,40px)}
+header p{margin:0;max-width:62ch;color:#e8e8f2}
+</style>
+<header><div class="wrap">
+<h1>Course Glossary Export</h1>
+<p>Export the modules you choose from a Canvas course as a Markdown file, give it to Copilot to draft a glossary, then add it to your course as the Global Glossary page.</p>
+</div></header>
+
+<style>
+section.step{padding:28px 0;border-bottom:1px solid var(--grey)}
+.num{display:inline-grid;place-items:center;width:32px;height:32px;border-radius:50%;background:var(--navy);color:#fff;font-weight:700;margin-right:10px;font-size:16px}
+.step h2{font-size:22px;display:flex;align-items:center}
+label.drop{display:block;border:2px dashed var(--navy);border-radius:6px;background:var(--emble);padding:28px 20px;text-align:center;cursor:pointer}
+label.drop.over{background:#fff7d6;border-color:var(--red)}
+label.drop input{position:absolute;opacity:0;width:1px;height:1px}
+.hint{font-size:14px;color:#444;margin:.5em 0 0}
+#status{margin-top:14px;font-size:15px}
+.msg{padding:10px 14px;border-left:5px solid var(--navy);background:var(--emble);margin:8px 0}
+.msg.warn{border-color:var(--yellow);background:#fff9e0}
+.msg.err{border-color:var(--red);background:#fdecec}
+.bar{height:8px;background:var(--grey);border-radius:4px;overflow:hidden;margin-top:8px}
+.bar>i{display:block;height:100%;width:0;background:var(--red)}
+</style>
+<main class="wrap">
+<section class="step">
+<h2><span class="num">1</span>Load the course export</h2>
+<p>In Canvas, go to <b>Settings</b>, then <b>Export Course Content</b>, choose <b>Course</b> and download the <b>.imscc</b> file.</p>
+<label class="drop" id="drop">
+<input type="file" id="file" accept=".imscc,.zip">
+<b>Drop the .imscc file here</b> or click to choose it<br>
+<span class="hint">Everything stays on your computer. Nothing is uploaded.</span>
+</label>
+<div id="status"></div>
+</section>
+
+<style>
+.tools{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
+.tools button{min-height:36px;padding:4px 12px;font-size:14px}
+ul.mods{list-style:none;margin:0;padding:0;border:1px solid var(--grey);border-radius:6px}
+ul.mods li{border-bottom:1px solid var(--grey)}
+ul.mods li:last-child{border-bottom:0}
+ul.mods label{display:flex;gap:12px;align-items:flex-start;padding:10px 14px;cursor:pointer;min-height:44px}
+ul.mods label:hover{background:var(--emble)}
+ul.mods input{width:20px;height:20px;margin-top:2px;flex:none;accent-color:var(--red)}
+.mt{font-weight:700}
+.mm{font-size:13px;color:#555}
+.tag{display:inline-block;font-size:12px;padding:1px 7px;border-radius:10px;background:var(--grey);margin-left:6px;font-weight:400}
+.tag.u{background:var(--yellow)}
+.opts{display:grid;gap:6px;margin:14px 0 0}
+.opts label{display:flex;gap:10px;align-items:center;min-height:36px}
+.opts input{width:20px;height:20px;accent-color:var(--red)}
+.empty{padding:16px;color:#555;background:var(--emble);border-radius:6px}
+</style>
+<section class="step">
+<h2><span class="num">2</span>Choose the modules</h2>
+<p class="hint" style="margin-top:0">Welcome, admin and assessment modules start unticked. Tick anything you want included.</p>
+<div class="tools">
+<button type="button" id="all" disabled>Select all</button>
+<button type="button" id="none" disabled>Select none</button>
+<button type="button" id="reset" disabled>Reset to suggested</button>
+</div>
+<ul class="mods" id="mods"><li class="empty">Load a course export to see its modules.</li></ul>
+<div class="opts">
+<label><input type="checkbox" id="optAsg" checked> Include assignment descriptions</label>
+<label><input type="checkbox" id="optDis" checked> Include discussion prompts</label>
+<label><input type="checkbox" id="optUnpub"> Include unpublished modules and items</label>
+</div>
+</section>
+
+<style>
+.dl{display:flex;flex-wrap:wrap;gap:10px}
+#result{margin-top:12px}
+</style>
+<section class="step">
+<h2><span class="num">3</span>Export</h2>
+<div class="dl">
+<button type="button" class="primary" id="btnMd" disabled>Download Markdown (.md)</button>
+<button type="button" id="btnCopyMd" disabled>Copy Markdown</button>
+</div>
+<div id="result"></div>
+</section>
+
+<style>
+.prompt{background:var(--emble);border-left:5px solid var(--yellow);padding:14px 16px;white-space:pre-wrap;font-size:15px;margin:10px 0}
+</style>
+<section class="step">
+<h2><span class="num">4</span>Ask Copilot for the glossary</h2>
+<p>Attach the Markdown file in Microsoft 365 Copilot and use this prompt. Copilot gives you the glossary formatted ready to paste into Canvas.</p>
+<div class="prompt" id="prompt"></div>
+<button type="button" id="btnCopyPrompt">Copy prompt</button>
+</section>
+
+<style>
+ol.steps{padding-left:1.3em;margin:0}
+ol.steps li{margin:0 0 10px;padding-left:4px}
+.must{background:#fff9e0;border-left:5px solid var(--yellow);padding:10px 14px;margin:12px 0}
+code.name{font:700 16px Arial,Helvetica,sans-serif;background:var(--emble);padding:2px 8px;border-radius:3px}
+</style>
+<section class="step" style="border-bottom:0">
+<h2><span class="num">5</span>Add the glossary to Canvas</h2>
+<ol class="steps">
+<li>Check the glossary Copilot gives you. Ask Copilot to fix any definitions marked <b>Teacher to check</b> or remove terms you do not want. You can also edit terms after pasting.</li>
+<li>In your Canvas course, go to <b>Pages</b> and click <b>+ Page</b>.</li>
+<li>Name the page <code class="name">Global Glossary</code></li>
+<li>Copy the glossary from Copilot (the terms as headings with definitions underneath) and paste it straight into the page editor.</li>
+<li>Click <b>Save &amp; Publish</b>.</li>
+<li>Adding the page to a module is optional. The glossary works either way.</li>
+</ol>
+<div class="must"><b>The page title must be Global Glossary and nothing else.</b> No course code, unit name or extra words. The page must also be published.</div>
+</section>
+</main>
+
+<script>
+{
+/* ===== CONFIG: edit here ===== */
+const CONFIG = {
+  // Modules whose titles match any of these start unticked
+  excludeByDefault: [/welcome/i, /\badmin/i, /assess/i, /start here/i, /getting started/i, /course (info|information|overview|guide)/i, /\bresources?\b/i],
+  version: 'v1'
+};
+/* ============================= */
+
+const $ = id => document.getElementById(id);
+const S = { file:null, zip:null, course:'', modules:[], resources:new Map(), md:'', };
+
+/* ---------- messages ---------- */
+function msg(html, cls){ const d=document.createElement('div'); d.className='msg '+(cls||''); d.innerHTML=html; return d; }
+function esc(s){ return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+function setStatus(nodes){ const st=$('status'); st.innerHTML=''; (Array.isArray(nodes)?nodes:[nodes]).forEach(n=>st.appendChild(n)); }
+
+/* ---------- streaming Zip64-aware reader ---------- */
+async function bytes(file, start, len){ return new Uint8Array(await file.slice(start, start+len).arrayBuffer()); }
+async function openZip(file){
+  const size=file.size, tailLen=Math.min(size, 65535+22+20);
+  const tail=await bytes(file, size-tailLen, tailLen);
+  const dv=new DataView(tail.buffer);
+  let e=-1;
+  for(let i=tail.length-22;i>=0;i--){ if(dv.getUint32(i,true)===0x06054b50){ e=i; break; } }
+  if(e<0) throw new Error('This file is not a valid zip or .imscc export.');
+  let count=dv.getUint16(e+10,true), cdSize=dv.getUint32(e+12,true), cdOff=dv.getUint32(e+16,true);
+  if(e>=20 && dv.getUint32(e-20,true)===0x07064b50){
+    const off64=Number(dv.getBigUint64(e-20+8,true));
+    const z=await bytes(file, off64, 56), zv=new DataView(z.buffer);
+    if(zv.getUint32(0,true)===0x06064b50){
+      count=Number(zv.getBigUint64(32,true)); cdSize=Number(zv.getBigUint64(40,true)); cdOff=Number(zv.getBigUint64(48,true));
+    }
+  }
+  const cd=await bytes(file, cdOff, cdSize), cv=new DataView(cd.buffer);
+  const td=new TextDecoder('utf-8'), entries=new Map(), lower=new Map();
+  let p=0;
+  for(let n=0;n<count && p+46<=cd.length;n++){
+    if(cv.getUint32(p,true)!==0x02014b50) break;
+    const method=cv.getUint16(p+10,true);
+    let csize=cv.getUint32(p+20,true), usize=cv.getUint32(p+24,true);
+    const nl=cv.getUint16(p+28,true), xl=cv.getUint16(p+30,true), cl=cv.getUint16(p+32,true);
+    let off=cv.getUint32(p+42,true);
+    const name=td.decode(cd.subarray(p+46,p+46+nl));
+    let x=p+46+nl; const xe=x+xl;
+    while(x+4<=xe){
+      const id=cv.getUint16(x,true), sz=cv.getUint16(x+2,true);
+      if(id===1){ let q=x+4;
+        if(usize===0xFFFFFFFF){ usize=Number(cv.getBigUint64(q,true)); q+=8; }
+        if(csize===0xFFFFFFFF){ csize=Number(cv.getBigUint64(q,true)); q+=8; }
+        if(off===0xFFFFFFFF){ off=Number(cv.getBigUint64(q,true)); q+=8; }
+      }
+      x+=4+sz;
+    }
+    const ent={name,method,csize,usize,off};
+    entries.set(name,ent); lower.set(name.toLowerCase(),ent);
+    p=xe+cl;
+  }
+  return {file,entries,lower};
+}
+function findEntry(zip, path){
+  if(!path) return null;
+  const tries=[path];
+  try{ tries.push(decodeURIComponent(path)); }catch(_){}
+  tries.push(path.replace(/\+/g,' '));
+  for(const t of tries){ const e=zip.entries.get(t)||zip.lower.get(t.toLowerCase()); if(e) return e; }
+  return null;
+}
+async function readText(zip, ent){
+  const h=await bytes(zip.file, ent.off, 30), hv=new DataView(h.buffer);
+  const start=ent.off+30+hv.getUint16(26,true)+hv.getUint16(28,true);
+  const blob=zip.file.slice(start, start+ent.csize);
+  if(ent.method===0) return await blob.text();
+  if(ent.method===8) return await new Response(blob.stream().pipeThrough(new DecompressionStream('deflate-raw'))).text();
+  throw new Error('Unsupported compression in '+ent.name);
+}
+
+/* ---------- course structure ---------- */
+const xmlDoc = s => new DOMParser().parseFromString(s,'application/xml');
+const tags = (n,t) => Array.from(n.getElementsByTagNameNS('*',t));
+const kid = (n,t) => Array.from(n.children).find(c=>c.localName===t);
+const kidText = (n,t) => { const k=kid(n,t); return k?k.textContent.trim():''; };
+
+async function loadCourse(file){
+  S.file=file; S.zip=null; S.modules=[]; S.md='';
+  $('result').innerHTML='';
+  setStatus(msg('Reading <b>'+esc(file.name)+'</b>…'));
+  const zip=await openZip(file); S.zip=zip;
+  const man=findEntry(zip,'imsmanifest.xml');
+  if(!man) throw new Error('No imsmanifest.xml found. Check this is a Canvas course export (.imscc).');
+  const mdoc=xmlDoc(await readText(zip,man));
+  S.resources=new Map();
+  for(const r of tags(mdoc,'resource')){
+    S.resources.set(r.getAttribute('identifier'),{
+      type:r.getAttribute('type')||'', href:r.getAttribute('href')||'',
+      files:tags(r,'file').map(f=>f.getAttribute('href')),
+      deps:tags(r,'dependency').map(d=>d.getAttribute('identifierref'))
+    });
+  }
+  // course title
+  S.course='';
+  const cs=findEntry(zip,'course_settings/course_settings.xml');
+  if(cs){ const d=xmlDoc(await readText(zip,cs)); const t=d.documentElement&&kid(d.documentElement,'title'); if(t) S.course=t.textContent.trim(); }
+  if(!S.course){ const t=tags(mdoc,'string')[0]; if(t) S.course=t.textContent.trim(); }
+  if(!S.course) S.course=file.name.replace(/\.(imscc|zip)$/i,'');
+
+  // modules: module_meta.xml first, manifest organisations as fallback
+  const mm=findEntry(zip,'course_settings/module_meta.xml');
+  if(mm){
+    const d=xmlDoc(await readText(zip,mm));
+    for(const m of tags(d,'module')){
+      const itemsEl=kid(m,'items');
+      const items=itemsEl?Array.from(itemsEl.children).filter(c=>c.localName==='item').map(it=>({
+        type:kidText(it,'content_type'), title:kidText(it,'title'),
+        ref:kidText(it,'identifierref'), state:kidText(it,'workflow_state')||'active'
+      })):[];
+      S.modules.push({title:kidText(m,'title')||'Untitled module', state:kidText(m,'workflow_state')||'active', items});
+    }
+  } else {
+    const org=tags(mdoc,'organization')[0];
+    const root=org&&Array.from(org.children).find(c=>c.localName==='item');
+    if(root) for(const m of Array.from(root.children).filter(c=>c.localName==='item')){
+      const items=Array.from(m.children).filter(c=>c.localName==='item').map(it=>{
+        const ref=it.getAttribute('identifierref')||''; const r=S.resources.get(ref);
+        return {type:guessType(r), title:kidText(it,'title'), ref, state:'active'};
+      });
+      S.modules.push({title:kidText(m,'title')||'Untitled module', state:'active', items});
+    }
+  }
+  if(!S.modules.length) throw new Error('No modules were found in this export.');
+  S.modules.forEach(m=>{ m.suggested = !CONFIG.excludeByDefault.some(rx=>rx.test(m.title)) && m.state!=='unpublished'; m.on=m.suggested; });
+  renderModules();
+  setStatus(msg('Loaded <b>'+esc(S.course)+'</b>: '+S.modules.length+(S.modules.length===1?' module.':' modules.')));
+  updatePrompt(); enable(true);
+}
+function guessType(r){
+  if(!r) return 'ContextModuleSubHeader';
+  if(/webcontent/.test(r.type) && /wiki_content\//.test(r.href)) return 'WikiPage';
+  if(/learning-application-resource/.test(r.type)) return 'Assignment';
+  if(/imsdt/.test(r.type)) return 'DiscussionTopic';
+  if(/assessment/.test(r.type)) return 'Quizzes::Quiz';
+  if(/imswl/.test(r.type)) return 'ExternalUrl';
+  return 'Attachment';
+}
+
+/* ---------- module list UI ---------- */
+function countLabel(m){
+  const c={}; m.items.forEach(i=>{ c[i.type]=(c[i.type]||0)+1; });
+  const parts=[]; const lab={WikiPage:['page','pages'],Assignment:['assignment','assignments'],DiscussionTopic:['discussion','discussions'],'Quizzes::Quiz':['quiz','quizzes']};
+  for(const k in lab) if(c[k]) parts.push(c[k]+' '+lab[k][c[k]>1?1:0]);
+  return parts.join(', ')||'No content pages';
+}
+function renderModules(){
+  $('mods').innerHTML=S.modules.map((m,i)=>`<li><label><input type="checkbox" data-i="${i}" ${m.on?'checked':''}><span><span class="mt">${esc(m.title)}</span>${m.state==='unpublished'?'<span class="tag u">Unpublished</span>':''}${m.suggested?'':'<span class="tag">Suggested to leave out</span>'}<br><span class="mm">${esc(countLabel(m))}</span></span></label></li>`).join('');
+}
+$('mods').addEventListener('change',e=>{ const i=e.target.dataset.i; if(i!=null){ S.modules[i].on=e.target.checked; S.md=''; } });
+function setAll(fn){ S.modules.forEach(m=>m.on=fn(m)); S.md=''; renderModules(); }
+$('all').onclick=()=>setAll(()=>true);
+$('none').onclick=()=>setAll(()=>false);
+$('reset').onclick=()=>setAll(m=>m.suggested);
+['optAsg','optDis','optUnpub'].forEach(id=>$(id).addEventListener('change',()=>{S.md='';}));
+function enable(on){ ['all','none','reset','btnMd','btnCopyMd'].forEach(id=>$(id).disabled=!on); }
+
+/* ---------- HTML to blocks ---------- */
+const SKIP=new Set(['script','style','noscript','svg','button','template','head','link','meta','input','select','textarea','object','embed','audio','video','canvas','map']);
+const BLOCK=new Set(['p','div','section','article','header','footer','main','aside','nav','figure','figcaption','address','dl','dt','dd','details','center','form','fieldset','legend','caption']);
+function collapse(s){ return s.replace(/[\u200b\u200c\u200d\ufeff\x00-\x08\x0B\x0C\x0E-\x1F]/g,'').replace(/[\s\u00a0]+/g,' '); }
+function normRuns(runs){
+  const out=[];
+  for(const r of runs){ if(!r.text) continue; const l=out[out.length-1];
+    if(l && !!l.b===!!r.b && !!l.i===!!r.i) l.text+=r.text; else out.push({text:r.text,b:!!r.b,i:!!r.i}); }
+  for(const r of out) r.text=r.text.replace(/ {2,}/g,' ');
+  while(out.length && !out[0].text.trim()) out.shift();
+  while(out.length && !out[out.length-1].text.trim()) out.pop();
+  if(out.length){ out[0].text=out[0].text.replace(/^ +/,''); const z=out[out.length-1]; z.text=z.text.replace(/ +$/,''); }
+  return out;
+}
+function hidden(el){
+  if(el.getAttribute('aria-hidden')==='true') return true;
+  const st=(el.getAttribute('style')||'').replace(/\s/g,'').toLowerCase();
+  if(st.includes('display:none')) return true;
+  const c=el.className&&el.className.baseVal===undefined?el.className:'';
+  return /\b(screenreader-only|sr-only|hidden)\b/.test(c);
+}
+function htmlToBlocks(html, pageTitle, ctx){
+  const doc=new DOMParser().parseFromString(html,'text/html');
+  let out=[], buf=[]; let firstHeading=true;
+  const flush=(style)=>{ const runs=normRuns(buf); buf=[]; if(runs.length) out.push({t:'p',runs,style}); };
+  const fmtOf=(el,f)=>{ const t=el.localName, st=(el.getAttribute('style')||'').toLowerCase();
+    return { b:f.b||t==='strong'||t==='b'||/font-weight:\s*(bold|[6-9]00)/.test(st), i:f.i||t==='em'||t==='i'||t==='cite'||/font-style:\s*italic/.test(st) }; };
+  function collect(el,f){ // inline runs of an element, blocks flattened to spaces
+    const sOut=out, sBuf=buf; out=[]; buf=[];
+    walk(el,f); flush();
+    const runs=[]; out.forEach((b,k)=>{ if(k) runs.push({text:' '}); if(b.runs) runs.push(...b.runs); else if(b.t==='table') runs.push({text:tableText(b)}); });
+    out=sOut; buf=sBuf; return normRuns(runs);
+  }
+  function tableText(b){ return b.rows.map(r=>r.cells.map(c=>c.map(x=>x.text).join('')).join(' ')).join(' '); }
+  function list(el,lvl,f){
+    const ord=el.localName==='ol', key=++ctx.listId;
+    for(const li of Array.from(el.children)){
+      if(li.localName!=='li'){ if(li.localName==='ul'||li.localName==='ol') list(li,lvl+1,f); continue; }
+      const nested=[]; const sOut=out, sBuf=buf; out=[]; buf=[];
+      for(const c of Array.from(li.childNodes)){
+        if(c.nodeType===1 && (c.localName==='ul'||c.localName==='ol')) nested.push(c); else handle(c,f);
+      }
+      flush();
+      const runs=[]; out.forEach((b,k)=>{ if(k) runs.push({text:' '}); if(b.runs) runs.push(...b.runs); else if(b.t==='table') runs.push({text:tableText(b)}); });
+      out=sOut; buf=sBuf;
+      const r=normRuns(runs);
+      if(r.length) out.push({t:'li',ord,lvl:Math.min(lvl,8),key,runs:r});
+      nested.forEach(n=>list(n,lvl+1,f));
+    }
+  }
+  function table(el,f){
+    const rows=Array.from(el.rows||[]).filter(r=>r.closest('table')===el);
+    const maxCells=Math.max(0,...rows.map(r=>r.cells.length));
+    if(el.getAttribute('role')==='presentation' || maxCells<=1){ walk(el,f); flush(); return; }
+    const data=rows.map(r=>({head:Array.from(r.cells).every(c=>c.localName==='th')||r.parentElement.localName==='thead', cells:Array.from(r.cells).map(c=>collect(c,f))}))
+      .filter(r=>r.cells.some(c=>c.length));
+    if(data.length) out.push({t:'table',rows:data,cols:maxCells});
+  }
+  function handle(n,f){
+    if(n.nodeType===3){ buf.push({text:collapse(n.data),b:f.b,i:f.i}); return; }
+    if(n.nodeType!==1) return;
+    const t=n.localName;
+    if(SKIP.has(t) || hidden(n)) return;
+    if(t==='br'){ flush(); return; }
+    if(t==='hr'){ flush(); return; }
+    if(t==='img'){ const alt=collapse(n.getAttribute('alt')||'').trim();
+      if(alt && !/^(image|img|photo|picture|icon|\s*)$/i.test(alt) && !/\.(png|jpe?g|gif|svg|webp)$/i.test(alt)){ flush(); out.push({t:'p',style:'note',runs:[{text:'[Image: '+alt+']',i:true}]}); }
+      return; }
+    if(t==='iframe'){ const ti=collapse(n.getAttribute('title')||'').trim(); if(ti){ flush(); out.push({t:'p',style:'note',runs:[{text:'[Embedded media: '+ti+']',i:true}]}); } return; }
+    if(/^h[1-6]$/.test(t)){ flush(); const runs=normRuns([{text:collapse(n.textContent)}]); if(!runs.length) return;
+      const txt=runs.map(r=>r.text).join('');
+      if(firstHeading && txt.trim().toLowerCase()===pageTitle.trim().toLowerCase()){ firstHeading=false; return; }
+      firstHeading=false;
+      const lvl={h1:3,h2:3,h3:4,h4:5,h5:6,h6:6}[t]; out.push({t:'h',lvl,runs}); return; }
+    if(t==='ul'||t==='ol'){ flush(); list(n,0,f); return; }
+    if(t==='table'){ flush(); table(n,f); return; }
+    if(t==='summary'){ flush(); const runs=collect(n,{b:true,i:f.i}); if(runs.length) out.push({t:'p',runs:runs.map(r=>({...r,b:true}))}); return; }
+    if(t==='blockquote'||t==='pre'){ flush(); walk(n,f); flush(t==='blockquote'?'quote':undefined); return; }
+    if(BLOCK.has(t)||/^(li|tr|td|th|tbody|thead|tfoot)$/.test(t)){ flush(); walk(n,f); flush(); return; }
+    walk(n,fmtOf(n,f));
+  }
+  function walk(el,f){ for(const c of Array.from(el.childNodes)) handle(c,f); }
+  walk(doc.body||doc.documentElement,{b:false,i:false}); flush();
+  return out;
+}
+
+/* ---------- gather content ---------- */
+async function itemHtml(it){
+  const r=S.resources.get(it.ref); if(!r) return null;
+  if(it.type==='WikiPage'){ const e=findEntry(S.zip,r.href||r.files[0]); return e?await readText(S.zip,e):null; }
+  if(it.type==='Assignment'){
+    const f=r.files.find(x=>/\.html?$/i.test(x)) || (/\.html?$/i.test(r.href)?r.href:null);
+    const e=findEntry(S.zip,f); return e?await readText(S.zip,e):null;
+  }
+  if(it.type==='DiscussionTopic'){
+    const cands=[r,...r.deps.map(d=>S.resources.get(d)).filter(Boolean)];
+    for(const c of cands){ for(const f of [c.href,...c.files].filter(x=>x&&/\.xml$/i.test(x))){
+      const e=findEntry(S.zip,f); if(!e) continue;
+      const d=xmlDoc(await readText(S.zip,e)); const tx=tags(d,'text')[0];
+      if(tx) return tx.textContent; } }
+    return null;
+  }
+  return null;
+}
+async function build(){
+  if(S.built && S.md) return S.built;
+  const inclA=$('optAsg').checked, inclD=$('optDis').checked, inclU=$('optUnpub').checked;
+  const mods=S.modules.filter(m=>m.on && (inclU || m.state!=='unpublished'));
+  if(!mods.length) throw new Error('No modules are ticked.');
+  const want=new Set(['WikiPage']); if(inclA) want.add('Assignment'); if(inclD) want.add('DiscussionTopic');
+  const seen=new Set(), missing=[], ctx={listId:0}; let dupes=0, pages=0, skippedTypes=0;
+  const total=mods.reduce((a,m)=>a+m.items.length,0); let done=0;
+  const prog=msg('Building export… <div class="bar"><i id="pbar"></i></div>'); $('result').innerHTML=''; $('result').appendChild(prog);
+  const course={title:S.course, modules:[]};
+  for(const m of mods){
+    const mod={title:m.title, items:[]};
+    for(const it of m.items){
+      done++; if(done%10===0){ const b=$('pbar'); if(b) b.style.width=(100*done/total)+'%'; await new Promise(r=>setTimeout(r)); }
+      if(!inclU && it.state==='unpublished') continue;
+      if(it.type==='ContextModuleSubHeader'){ if(it.title) mod.items.push({sub:it.title}); continue; }
+      if(!want.has(it.type)){ skippedTypes++; continue; }
+      if(seen.has(it.ref)){ dupes++; continue; } seen.add(it.ref);
+      const html=await itemHtml(it);
+      if(html==null){ missing.push(it.title||it.ref); mod.items.push({title:it.title,blocks:[]}); continue; }
+      mod.items.push({title:it.title||'Untitled', blocks:htmlToBlocks(html,it.title||'',ctx)}); pages++;
+    }
+    course.modules.push(mod);
+  }
+  S.md=toMarkdown(course);
+  S.built={course,pages,dupes,missing,skippedTypes};
+  return S.built;
+}
+function report(b){
+  const r=$('result'); r.innerHTML='';
+  r.appendChild(msg(`Exported <b>${b.course.modules.length}</b> ${b.course.modules.length===1?'module':'modules'} and <b>${b.pages}</b> content ${b.pages===1?'item':'items'} (pages, assignments and discussions).`));
+  if(b.skippedTypes) r.appendChild(msg(`${b.skippedTypes} ${b.skippedTypes===1?'item was':'items were'} left out (quizzes, files, external links, external tools, or a type turned off above).`,'warn'));
+  if(b.dupes) r.appendChild(msg(`${b.dupes} ${b.dupes===1?'item appears':'items appear'} in more than one module and ${b.dupes===1?'was':'were'} included once only.`,'warn'));
+  if(b.missing.length) r.appendChild(msg(`Content could not be found for ${b.missing.length} ${b.missing.length===1?'item':'items'}, so only their titles were exported: ${b.missing.slice(0,12).map(esc).join('; ')}${b.missing.length>12?'; and more':''}`,'err'));
+}
+
+/* ---------- Markdown ---------- */
+function mdEsc(s){ return s.replace(/([\\*_`])/g,'\\$1'); }
+function mdRuns(runs){ return runs.map(r=>{ let t=mdEsc(r.text); if(!t.trim()||(!r.b&&!r.i)) return t;
+  const m=t.match(/^(\s*)(.*?)(\s*)$/s); const w=r.b&&r.i?'***':r.b?'**':'*'; return m[1]+w+m[2]+w+m[3]; }).join(''); }
+function mdLine(runs){ return mdRuns(runs).replace(/^(#{1,6}\s|[-+>]\s|\d+[.)]\s)/,'\\$1'); }
+function toMarkdown(c){
+  const L=[];
+  L.push('Course: '+c.title,'','Exported for glossary development on '+new Date().toLocaleDateString('en-AU',{day:'numeric',month:'long',year:'numeric'}),'');
+  for(const m of c.modules){
+    L.push('# '+m.title.replace(/\s+/g,' '),'');
+    for(const it of m.items){
+      if(it.sub){ L.push('**'+mdEsc(it.sub)+'**',''); continue; }
+      L.push('## '+it.title.replace(/\s+/g,' '),'');
+      let prevLi=false;
+      for(const b of it.blocks){
+        if(b.t==='li'){ if(prevLi && b.lvl===0 && b.key!==prevLi) L.push(''); L.push('  '.repeat(b.lvl)+(b.ord?'1. ':'- ')+mdRuns(b.runs)); if(b.lvl===0) prevLi=b.key; continue; }
+        if(prevLi){ L.push(''); prevLi=false; }
+        if(b.t==='h') L.push('#'.repeat(b.lvl)+' '+b.runs.map(r=>r.text).join(''),'');
+        else if(b.t==='p') L.push((b.style==='quote'?'> ':'')+mdLine(b.runs),'');
+        else if(b.t==='table'){
+          const cell=c=>mdRuns(c).replace(/\|/g,'\\|')||' ';
+          const rows=b.rows.map(r=>{ const cs=r.cells.map(cell); while(cs.length<b.cols) cs.push(' '); return '| '+cs.join(' | ')+' |'; });
+          L.push(rows[0], '|'+' --- |'.repeat(b.cols), ...rows.slice(1), '');
+        }
+      }
+      if(prevLi) L.push('');
+    }
+  }
+  return L.join('\n').replace(/\n{3,}/g,'\n\n');
+}
+
+/* ---------- outputs ---------- */
+function baseName(){ return (S.course||'course').replace(/[^\p{L}\p{N} ._-]+/gu,' ').replace(/\s+/g,' ').trim().slice(0,80)+' glossary export'; }
+let dlNs=null; const dlReady=(window.claude&&typeof window.claude.use==='function')?window.claude.use('downloads').then(n=>{dlNs=n;return n;}).catch(()=>null):Promise.resolve(null);
+async function download(blob,name){
+  if(window.claude){ await dlReady; }
+  if(dlNs){
+    try{ await dlNs.save({filename:name,data:blob}); $('result').appendChild(msg('Saved <b>'+esc(name)+'</b>.')); }
+    catch(e){ const c=e&&e.code; $('result').appendChild(msg(c==='declined'?'Download cancelled.':c==='rate_limited'?'A download is already waiting for confirmation. Try again in a moment.':'This view cannot save files. Download the tool and open it in your browser instead.','warn')); }
+    return;
+  }
+  const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=name; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(()=>URL.revokeObjectURL(a.href),4000);
+  $('result').appendChild(msg('Downloaded <b>'+esc(name)+'</b>.'));
+}
+async function run(kind){
+  try{
+    enable(false);
+    const b=await build(); report(b);
+    if(kind==='md') download(new Blob([S.md],{type:'text/markdown'}), baseName()+'.md');
+    else { await navigator.clipboard.writeText(S.md); $('result').appendChild(msg('Markdown copied to the clipboard.')); }
+  }catch(err){ $('result').appendChild(msg(esc(err.message||String(err)),'err')); }
+  finally{ enable(true); }
+}
+$('btnMd').onclick=()=>run('md');
+$('btnCopyMd').onclick=()=>run('copy');
+['optAsg','optDis','optUnpub'].forEach(id=>$(id).addEventListener('change',()=>{S.built=null;}));
+$('mods').addEventListener('change',()=>{S.built=null;});
+[$('all'),$('none'),$('reset')].forEach(b=>b.addEventListener('click',()=>{S.built=null;}));
+
+/* ---------- Copilot prompt ---------- */
+function updatePrompt(){
+  $('prompt').textContent=`The attached file contains the content of my course${S.course?' "'+S.course+'"':''}. Create a glossary of the key technical and industry terms a student needs to understand in this course.
+
+For each term:
+1. Write a plain English definition of one or two sentences, suitable for vocational students.
+2. Base the definition on how the term is used in the course. If the course already defines the term, keep that meaning.
+3. Include acronyms and abbreviations with their full form.
+4. Leave out everyday words.
+
+Use Australian English. If you are not sure of a definition, mark it "Teacher to check". Sort the terms alphabetically.
+
+Format the glossary for pasting into the Canvas rich content editor. Each term is a Heading 3. Its definition is one normal paragraph directly underneath. Nothing else.
+
+STRICT FORMATTING RULES (follow exactly):
+- Output only the glossary. No introduction, summary, notes, tips or follow-up questions before or after it.
+- No emoji, icons or decorative symbols anywhere.
+- No citation markers, reference numbers, footnotes or links.
+- No bold, italics, bullet points, numbering, tables, horizontal lines, module names or page title. Do not put it in a code block.
+- Definitions are written for students. Do not mention the course file, the source material or the module in a definition.`;
+}
+updatePrompt();
+$('btnCopyPrompt').onclick=async()=>{ try{ await navigator.clipboard.writeText($('prompt').textContent); $('btnCopyPrompt').textContent='Copied'; setTimeout(()=>$('btnCopyPrompt').textContent='Copy prompt',1500);}catch(_){ $('btnCopyPrompt').textContent='Copy blocked, select the text instead'; } };
+
+/* ---------- file input ---------- */
+async function take(file){
+  if(!file) return; enable(false); S.built=null;
+  try{ await loadCourse(file); }catch(err){ setStatus(msg(esc(err.message||String(err)),'err')); }
+}
+$('file').addEventListener('change',e=>take(e.target.files[0]));
+const drop=$('drop');
+['dragenter','dragover'].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.add('over');}));
+['dragleave','drop'].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.remove('over');}));
+drop.addEventListener('drop',e=>take(e.dataTransfer.files[0]));
+window.__CGE={S,htmlToBlocks,toMarkdown,build};
+}
+</script>
+</body>
+</html>
