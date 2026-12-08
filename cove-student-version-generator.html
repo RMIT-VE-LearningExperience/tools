@@ -7637,8 +7637,18 @@ async function buildStudent(){
     if(b) files.push({ name:ctx.media[j].name, data:b });
   }
   files.sort(function(x, y){ return (x.name === '[Content_Types].xml' ? -1 : 0) - (y.name === '[Content_Types].xml' ? -1 : 0); });
-  var name = [ (m.unitCodes || 'Assessment').replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, ''), m.taskNo ? 'AT' + m.taskNo : '', T.short, 'Student_Guide' ].filter(Boolean).join('_') + '.docx';
+  var name = guideName(m, T, 'StudentGuide') + '.docx';
   return { name:name, blob:makeZip(files), rep:ctx.rep, issues:issues };
+}
+
+function guideName(m, T, kind){
+  var d = new Date(), p = function(n){ return (n < 10 ? '0' : '') + n; };
+  var clean = function(s){ return String(s || '').replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, ''); };
+  return [ d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate()),
+           m.taskNo ? 'Task' + clean(m.taskNo) : '',
+           clean(T.short).replace(/-/g, ''),
+           clean(m.unitCodes) || 'UnitCode',
+           kind ].filter(Boolean).join('_');
 }
 
 var pending = null;
