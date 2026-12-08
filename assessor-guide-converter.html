@@ -13510,9 +13510,16 @@ function submissionXml(m){
   return slotXml(m.submission, true);
 }
 
-function fileStem(m, T){
-  return [ (m.unitCodes || 'Assessment').replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, ''), m.taskNo ? 'AT' + m.taskNo : '', T.fileLabel ].filter(Boolean).join('_');
+function guideName(m, T, kind){
+  var d = new Date(), p = function(n){ return (n < 10 ? '0' : '') + n; };
+  var clean = function(s){ return String(s || '').replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, ''); };
+  return [ d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate()),
+           m.taskNo ? 'Task' + clean(m.taskNo) : '',
+           clean(T.short).replace(/-/g, ''),
+           clean(m.unitCodes) || 'UnitCode',
+           kind ].filter(Boolean).join('_');
 }
+function fileStem(m, T){ return guideName(m, T, 'AssessorGuide'); }
 
 /* one Word file from one group; returns its name, bytes and what was filled */
 async function buildGuide(g){
