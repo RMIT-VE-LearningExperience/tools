@@ -327,7 +327,9 @@ details.crit-det summary{cursor:pointer;font-size:.8rem;color:#000054;margin-top
 
 <script>
 /* ============================================================
-   CoVE Assessment Builder v2.2
+   CoVE Assessment Builder v2.3
+   v2.3: Multiple dropdowns read the "Dropdown choices:" line into each
+         dropdown and drop it from the question text.
    v2.2: QTI downloads as a flat .zip (quiz XML + imsmanifest.xml).
    v2.1: Rubric built from the student guide. Assessor guide required
          only for quiz QTI; optional cross-check for other types.
@@ -343,7 +345,7 @@ details.crit-det summary{cursor:pointer;font-size:.8rem;color:#000054;margin-top
    Block IDs: ZIP, RED, VAR, SECA, QPARSE, RUBRIC, QTI, CANVAS, UI
    ============================================================ */
 
-var VERSION="2.2";
+var VERSION="2.3";
 var gImages=[],gImagesBySrc={},gImagesById={};
 var gVariant=null,gCritSource="xml",gQuestions=[],gCriteria=[],gChecks=[],gDropped=[],gRedTexts=null;
 var gData={};
@@ -913,6 +915,8 @@ function parseQuestionHeader(t){
 }
 
 var ANSWER_RE=/^\s*(Answers?|Model\s+answer|Marking)\s*:/i;
+/* "Dropdown choices:", "Choices:", "Options:", "Dropdown 2 choices:", "Dropdown choices [2]:" */
+var CHOICES_RE=/^\s*(?:Dropdown\s*(\d+)\s*(?:choices|options)|(?:Dropdown\s+)?(?:choices|options)(?:\s*(?:for\s*)?(?:dropdown\s*)?\[?\s*(\d+)\s*\]?)?)\s*:/i;
 function stripAnswerLabel(t){return norm(t).replace(ANSWER_RE,"").trim();}
 
 function collectQuestionBlocks(blocks,startIdx,endIdx){
@@ -1039,6 +1043,21 @@ function parseQuestion(entry,seq){
     parseMatching(q,nodes,answerText);
   }
   else if(h.type==="fill_blanks"||h.type==="multi_dropdown"){
+    /* Multiple dropdowns: a "Dropdown choices:" line holds the options. It comes out of
+       the question text and becomes each dropdown's list. A shared line serves every
+       dropdown; "Dropdown 2 choices:" or "Dropdown choices [2]:" serves one. */
+    var choiceShared=null,choiceBy={};
+    if(h.type==="multi_dropdown"){
+      var keepLines=[];
+      (q.stemLines||[]).forEach(function(line){
+        var cm=line.match(CHOICES_RE);
+        if(!cm){keepLines.push(line);return;}
+        var list=line.substring(cm[0].length).split(/;/).map(function(x){return norm(x).replace(/\.$/,"").trim();}).filter(Boolean);
+        var n=cm[1]||cm[2];
+        if(n) choiceBy[n]=list; else choiceShared=list;
+      });
+      q.text=keepLines.join("<br>");
+    }
     var parts=answerText.split(/;/),map={};
     for(var p=0;p<parts.length;p++){
       var pm=parts[p].match(/\[?\s*(\d+)\s*\]?\s*(.+)/);
@@ -1065,7 +1084,23 @@ function parseQuestion(entry,seq){
     }
     if(!cnt) q.flags.push("No numbered answers parsed. Expected the form [1] value; [2] value.");
     if(cnt>8) q.flags.push(cnt+" student inputs exceeds the 6\u20138 cap.");
-    if(h.type==="multi_dropdown") q.notes.push("Distractors are not in the assessor guide. Add the alternatives for each dropdown in Canvas after import.");
+    if(h.type==="multi_dropdown"){
+      var noChoices=[];
+      for(var dk2 in map){
+        if(!map.hasOwnProperty(dk2)) continue;
+        var dn=dk2.replace("dropdown",""),list2=choiceBy[dn]||choiceShared;
+        if(!list2){noChoices.push(dn);continue;}
+        var correctVal=map[dk2][0].text,opts2=[],hit=false;
+        list2.forEach(function(o){var c=keyNorm(o)===keyNorm(correctVal);if(c)hit=true;opts2.push({text:o,correct:c});});
+        if(!hit){
+          q.flags.push("Dropdown "+dn+": answer “"+correctVal+"” is not in the dropdown choices. Check the spelling in both places. It was added as an option.");
+          opts2.push({text:correctVal,correct:true});
+        }
+        if(opts2.length<2) q.flags.push("Dropdown "+dn+" has only one choice. Add the alternatives to the Dropdown choices line.");
+        map[dk2]=opts2;
+      }
+      if(noChoices.length) q.notes.push("No Dropdown choices line for dropdown "+noChoices.join(", ")+", so only the correct answer was imported. Add a line such as “Dropdown choices: a; b; c” under the question, or add the alternatives in Canvas after import.");
+    }
   }
   else if(h.type==="numerical"){
     var nm=answerText.replace(/,/g,"").match(/(-?\d+(?:\.\d+)?)/);
