@@ -1408,7 +1408,9 @@ var RE_TEAM     = /teaching team|teaching staff|your teacher|your assessor|meet 
 var RE_GUIDE    = /course guide|course information|course outline|course details|course overview|course handbook|\bhandbook\b|\boverview\b|program guide|part a/i;
 /* resources is matched with common misspellings (Resouces, Resorces), and a weekly slides or
    weekly learning resources module is a store of files, not a teaching week */
-var RE_ADMIN_MOD = /assessment|\bres(?:our|ou|or|uor|sour)ces?\b|\bweekly (?:learning|slides|resources?)\b|information|\binfo\b|teacher|do not publish|template/i;
+/* attributions, copyright, credits, references and licences are housekeeping, not teaching */
+var RE_HOUSEKEEPING = /\battributions?\b|\bcopyright\b|\b(image |photo |media )?credits?\b|\breferences?\b|\bbibliography\b|\blicen[cs]es?\b|\blicensing\b|\bdisclaimers?\b|\backnowledg(e)?ments?\b|\bcitations?\b|creative commons/i;
+var RE_ADMIN_MOD = /\battributions?\b|\bcopyright\b|\bcredits\b|\breferences\b|\bbibliography\b|\blicen[cs]es?\b|\bdisclaimers?\b|assessment|\bres(?:our|ou|or|uor|sour)ces?\b|\bweekly (?:learning|slides|resources?)\b|information|\binfo\b|teacher|do not publish|template/i;
 var RE_WEEK_MOD = /\b(week|wk|topic|session|unit)\s*[:.\-]?\s*(\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten)\b/i;
 var RE_ASSESS_WEEK = /\b(re)?assessments?\b|\bassignments?\b|\bdemonstrations?\b|\bconsultations?\b|\bpresentations?\b|\bfeedback\b|\b(re)?submissions?\b|\bobservations?\b|\brevision\b|\bexams?\b|\bexamination\b|\b(final|knowledge|written|practical|theory|class) test\b|\b(quiz|exam|test|assessment|report|project|portfolio|submission|presentation)s? prep(aration)?\b|\bprep(aration)? for (the )?(final|assessment|submission|exam)|\bfinal (report|project|portfolio|submission|printing)s?\b|\bpitstop\b|\bAT[\s\-]?\d\b|\brecap\b|\bsupport sessions?\b|\bmoderation\b|\bauxiliary\b|\bdrop[- ]in\b|\bknowledge (quiz|check)\b|\bcatch[- ]?up\b|\bpublic holiday\b|\bmid[- ]?(semester|term) break\b|\bno class\b|\bcompetency completion\b/i;
 var WEEK_WORDS = { one:1, two:2, three:3, four:4, five:5, six:6, seven:7, eight:8, nine:9, ten:10, eleven:11, twelve:12, thirteen:13, fourteen:14, fifteen:15, sixteen:16, seventeen:17, eighteen:18, nineteen:19, twenty:20 };
@@ -1422,11 +1424,12 @@ var PH_FILLER = {};
  'unit units class classes lab labs tutorial tutorials lecture lectures study studies paced virtual online support time ' +
  'testing test tests quiz quizzes knowledge check checks week-long day days hour hours open book group groups individual ' +
  'discussion discussions review reviews reviewing work working session-based this your our all any other more ' +
- 'learning self self-directed directed independent no')
+ 'learning self self-directed directed independent no be completed complete completion placement placements')
   .split(' ').forEach(function(w){ if(w) PH_FILLER[w] = 1; });
 var RE_ASSESS_WEEK_G = new RegExp(RE_ASSESS_WEEK.source, 'gi');
 function placeholderText(t){
-  var bare = String(t || '').replace(/\([^)]*\)|\[[^\]]*\]/g, ' ');
+  /* words run together in a table cell ("ResubmissionsAT-4") are split first */
+  var bare = String(t || '').replace(/([a-z])([A-Z])/g, '$1 $2').replace(/\([^)]*\)|\[[^\]]*\]/g, ' ');
   if(!RE_ASSESS_WEEK.test(bare)) return false;
   var rest = bare.replace(RE_ASSESS_WEEK_G, ' ').toLowerCase().match(/[a-z][a-z'\-]{2,}/g) || [];
   rest = rest.filter(function(w){ return !PH_FILLER[w]; });
@@ -2145,7 +2148,14 @@ function runChecks(c){
      Objective modules: content modules other than assessment, consultation,
      revision and pitstop weeks, which carry no new content to set
      objectives for. */
-  function isAdminMod(m){ return RE_WO.test(m.title) || (!RE_WEEK_MOD.test(m.title) && (RE_ADMIN_MOD.test(m.title) || RE_INTRO_MOD.test(m.title))); }
+  /* a module whose only pages are housekeeping (attributions, copyright and so on), with
+     nothing else but text headers, is admin whatever it is called */
+  function housekeepingOnly(m){
+    var pages = m.items.filter(function(it){ return it.type === 'WikiPage'; });
+    return pages.length > 0 && pages.every(function(it){ return RE_HOUSEKEEPING.test(it.title || ''); }) &&
+      m.items.every(function(it){ return it.type === 'WikiPage' || /subheader|contextmodulesubheader/i.test(it.type || ''); });
+  }
+  function isAdminMod(m){ return RE_WO.test(m.title) || housekeepingOnly(m) || (!RE_WEEK_MOD.test(m.title) && (RE_ADMIN_MOD.test(m.title) || RE_INTRO_MOD.test(m.title))); }
   function hasPage(m){ return m.items.some(function(it){ return it.type === 'WikiPage'; }); }
   var contentModsAll = c.modules.filter(function(m){ return !isAdminMod(m) && hasPage(m); });
   var contentMods = contentModsAll.filter(function(m){ return m.published; });
@@ -3039,7 +3049,7 @@ function runChecks(c){
       : ck('warn','Assessment due dates may be missing',
           'The current syllabus template lists due dates below the assessment support links. Those links are missing, so this may be an older syllabus.'));
   }
-  /* Syllabus against modules. Flagged for a person to look at, never a fail: a syllabus
+  /* Syllabus against modules. A mismatch makes the syllabus Incomplete: a syllabus
      row matches when a published teaching module covers its week and shares a topic
      word with it, or shares two topic words with any module. */
   (function(){
@@ -3064,8 +3074,8 @@ function runChecks(c){
     var teach = c.modules.filter(function(m){ return !isAdminMod(m) && !RE_NOT_TEACH.test(m.title); })
       .map(function(m){ return { m: m, r: modRange(m.title), k: keyWords(m.title), hit: false }; });
     if(!teach.length){
-      sylChecks.push(ck('warn', 'Modules are not organised the way the syllabus is',
-        'The syllabus runs week by week, but the modules are arranged another way (by assessment task, for example), so they cannot be lined up. Check that students can follow the syllabus schedule through the modules. This does not count against the result.'));
+      sylChecks.push(ck('fail', 'Modules are not organised the way the syllabus is',
+        'The syllabus runs week by week, but the modules are arranged another way (by assessment task, for example), so they cannot be lined up. Check that students can follow the syllabus schedule through the modules.'));
       return;
     }
     var misses = [];
@@ -3087,14 +3097,14 @@ function runChecks(c){
     var numbered = teach.some(function(t){ return !!t.r; });
     var list = misses.map(function(x){ return 'Syllabus topic with no matching module: ' + x; }).concat(unmatched);
     if(!numbered && misses.length > 3){
-      sylChecks.push(ck('warn', 'Modules are not organised the way the syllabus is',
-        'The syllabus runs week by week, but no module carries a week, session or topic number, so they cannot be lined up. Check that students can follow the syllabus schedule through the modules. This does not count against the result.',
+      sylChecks.push(ck('fail', 'Modules are not organised the way the syllabus is',
+        'The syllabus runs week by week, but no module carries a week, session or topic number, so they cannot be lined up. Check that students can follow the syllabus schedule through the modules.',
         teach.map(function(t){ return 'Module: ' + t.m.title; }).slice(0, 12)));
       return;
     }
     sylChecks.push(list.length
-      ? ck('warn', 'Syllabus and modules may not line up (' + pluralise(list.length, 'difference') + ')',
-          'Compared by week number and topic words, so a renamed topic shows here too. Check each one: either the syllabus or the module title may need updating. This does not count against the result.',
+      ? ck('fail', 'Syllabus and modules may not line up (' + pluralise(list.length, 'difference') + ')',
+          'Compared by week number and topic words, so a renamed topic shows here too. Check each one: either the syllabus or the module title may need updating.',
           list.slice(0, 15))
       : ck('pass', 'Syllabus schedule lines up with the modules',
           pluralise(sylRows.length, 'syllabus row') + ' compared with ' + pluralise(teach.length, 'published teaching module') + '.'));
@@ -5450,7 +5460,12 @@ function progFix(q){
   return out;
 }
 function progNotMet(q){
-  return q.evidence.filter(function(e){ return e.state === 'fail'; }).map(function(e){ return e.text || ''; }).filter(Boolean);
+  return q.evidence.filter(function(e){ return e && e.state === 'fail'; }).map(function(e){
+    var t = e.text || '';
+    /* for the syllabus, say which weeks or modules do not line up */
+    if(q.n === 14 && e.list && e.list.length) t += ' (' + e.list.slice(0, 6).join('; ') + (e.list.length > 6 ? '; and ' + (e.list.length - 6) + ' more' : '') + ')';
+    return t;
+  }).filter(Boolean);
 }
 function progManual(q){
   return MANUAL_DIR[q.n] || ('Check this in Canvas' + (q.note ? ': ' + q.note : '.'));
