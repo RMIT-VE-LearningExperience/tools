@@ -329,7 +329,9 @@ details.crit-det summary{cursor:pointer;font-size:.8rem;color:#000054;margin-top
 /* ============================================================
    CoVE Assessment Builder v2.3
    v2.3: Multiple dropdowns read the "Dropdown choices:" line into each
-         dropdown and drop it from the question text.
+         dropdown and drop it from the question text. Short list items
+         (e.g. symbols like Ø, M, R) are no longer mistaken for italic guidance.
+         Matching prompts keep the guide's order instead of answer-key order.
    v2.2: QTI downloads as a flat .zip (quiz XML + imsmanifest.xml).
    v2.1: Rubric built from the student guide. Assessor guide required
          only for quiz QTI; optional cross-check for other types.
@@ -816,7 +818,7 @@ function isGuidanceList(el){
     n++;
     var em=lis[i].querySelectorAll("em,i"),et="";
     for(var j=0;j<em.length;j++) et+=em[j].textContent;
-    if(norm(et).length>=norm(lis[i].textContent).length-3) g++;
+    if(norm(et)&&norm(et).length>=norm(lis[i].textContent).length-3) g++;
   }
   return n>0&&g===n;
 }
@@ -1284,6 +1286,9 @@ function parseMatching(q,nodes,answerText){
     return;
   }
 
+  /* Present prompts in the guide's order, not answer-key order, so a sequence
+     question doesn't hand students the sequence. */
+  pairs.sort(function(a,b){return prompts.indexOf(a.item)-prompts.indexOf(b.item);});
   q.pairs=pairs;
   q.allMatches=options;
 }
