@@ -992,7 +992,7 @@
     $("source").value = "unsplash";
     nameEdited = false;
     $("aiTool").value = "Adobe Express";
-    currentLayout() = "fifty";
+    document.querySelector('input[name="layout"][value="fifty"]').checked = true;
     $("swap").checked = false;
     $("thirdCol").checked = true;
     if(img){ $("fname").value = autoName(); }
